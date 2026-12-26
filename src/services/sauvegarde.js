@@ -210,6 +210,9 @@ export async function lireZip(fichier, { verifierImage, creerMiniature, progress
     progression(`Vérification des images (${++n}/${total})…`);
     const { blob, type } = await lireMedia(pl.mediaId, `plan « ${pl.nom} »`);
     medias.push({ id: pl.mediaId, role: 'plan', type, blob });
+    const miniPlan = await creerMiniature(blob);
+    pl.miniatureId = nouvelId();
+    medias.push({ id: pl.miniatureId, role: 'miniature', type: miniPlan.type || 'image/jpeg', blob: miniPlan });
   }
   for (const ph of d.photos) {
     progression(`Vérification des images (${++n}/${total})…`);

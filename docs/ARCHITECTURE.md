@@ -88,3 +88,13 @@ media/<id>.jpg  photos (originales de l'application) et plans (.jpg ou .png)
 - Images : la photo stockée (1600 px) est insérée telle quelle, avec une taille d'affichage limitée à 300 × 300 px (plans : 600 × 800 px), proportions conservées : elle reste nette à l'impression.
 - Nom du fichier : `Rapport de visite - [nom du projet] - [date de la visite AAAA-MM-JJ].docx`.
 - Pour ajouter une balise : l'ajouter dans `STRUCTURE` (balises.js) et dans `preparerDonneesRapport` (donnees.js).
+
+## Plans (étape 4)
+
+- Un plan = une entrée de la table `plans` `{id, projectId, nom, ordre, type, largeur, hauteur, mediaId, miniatureId}` ; l'image d'origine (JPG ou PNG) est stockée **telle quelle**, sans réduction, et une miniature à part.
+- Si l'appareil ne parvient pas à décoder un plan trop grand, il est refusé avec un message (dimensions indiquées) : aucune réduction silencieuse.
+- La position d'un constat est `{planId, x, y}` avec x et y **relatifs** (0 à 1) : indépendante du zoom, de l'écran et d'un remplacement d'image au même cadrage.
+- Supprimer un plan ne supprime aucun constat : leur position (et celle du brouillon) est effacée dans la même transaction.
+- `ui/visionneusePlan.js` : zoom (pincement, molette, boutons + / −), déplacement au doigt. Une pastille n'est posée que par un **toucher bref et immobile d'un seul doigt** ; un glissé, un pincement ou un appui long ne posent rien. La pastille posée peut être glissée.
+- Rapport : chaque plan est aplati (2400 px max) avec les pastilles des constats validés, colorées selon la criticité (les plus critiques au-dessus), puis affiché en 600 × 800 px max. `planConstat` reçoit le nom du plan.
+- Sauvegarde .zip : les plans et positions sont inclus ; la miniature du plan est recréée à l'import.

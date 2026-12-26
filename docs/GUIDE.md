@@ -85,6 +85,13 @@ Quand une nouvelle version est publiée, un bandeau **« Mise à jour disponible
 - **Revenir au modèle fourni** : Paramètres → **Revenir au modèle fourni**.
 - Le modèle personnalisé est enregistré sur l'appareil : il faut le charger séparément sur le téléphone et sur le PC.
 
+## 5 quater. Plans
+
+- **Ajouter un plan** : page du projet → **Plans** → **Ajouter un plan** → choisis une image JPG ou PNG (un PDF doit d'abord être converti en image, par exemple avec une capture ou un export depuis le PC) → donne-lui un nom.
+- **Ordre, nom, image, suppression** : boutons sous chaque plan (flèches, crayon, image, poubelle). Supprimer un plan ne supprime jamais les constats : ils deviennent « Non localisé sur un plan ».
+- **Placer un constat** : dans le constat → **Placer sur un plan** → zoome avec deux doigts, déplace-toi en glissant, puis **touche brièvement** l'endroit → **Valider la position**. Tu peux faire glisser la pastille ou toucher ailleurs pour corriger. La position est enregistrée avec le reste du constat (bouton **Enregistrer le constat**).
+- **Consulter** : Plans → touche l'aperçu d'un plan → touche une pastille pour ouvrir le constat.
+
 ## 6. (Facultatif) Faire tourner l'application sur ton PC
 
 Utile seulement si tu veux modifier le code ou tester avant de mettre en ligne.

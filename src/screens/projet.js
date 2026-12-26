@@ -16,7 +16,7 @@ export async function ecranProjet(conteneur, { id }) {
     await informer('Projet introuvable', 'Ce projet n’existe plus sur cet appareil.');
     return aller('/', { remplacer: true });
   }
-  const [constats, draft] = await Promise.all([st.listConstats(id), st.getDraft(id)]);
+  const [constats, draft, plans] = await Promise.all([st.listConstats(id), st.getDraft(id), st.listPlans(id)]);
   let tri = await st.getSetting('triConstats', 'numero');
 
   const ouvrir = (cible) => ouvrirConstat(id, cible).catch((e) => afficherErreur(e));
@@ -40,6 +40,7 @@ export async function ecranProjet(conteneur, { id }) {
       'div',
       { class: 'ligne-boutons' },
       bouton('Éditer le projet', () => aller(`/projet/${id}/parametres`), { icone: 'crayon' }),
+      bouton(`Plans (${plans.length})`, () => aller(`/projet/${id}/plans`), { icone: 'plan' }),
     ),
   );
 
@@ -84,10 +85,11 @@ export async function ecranProjet(conteneur, { id }) {
     }
   }
 
+  const nomsPlans = new Map(plans.map((p) => [p.id, p.nom]));
   function rendre() {
     liste.replaceChildren(
       ...trierConstats(constats, tri, projet.categories).map((c) =>
-        carteConstat(c, projet, ouvrir, miniatures.get(c.photoIds?.[0]) ?? null),
+        carteConstat(c, projet, ouvrir, miniatures.get(c.photoIds?.[0]) ?? null, nomsPlans),
       ),
     );
   }
@@ -125,7 +127,7 @@ export function badgeCriticite(id) {
   return h('span', { class: 'badge', style: { background: c.couleur, color: c.texte } }, c.label);
 }
 
-function carteConstat(c, projet, ouvrir, urlMiniature) {
+function carteConstat(c, projet, ouvrir, urlMiniature, nomsPlans) {
   const cat = projet.categories.find((k) => k.id === c.categorieId);
   const extrait = (c.description || '').trim();
   return h(
@@ -157,6 +159,7 @@ function carteConstat(c, projet, ouvrir, urlMiniature) {
           h('span', {}, cat ? cat.nom : 'Sans catégorie'),
           h('span', {}, dateHeure(c.creeLe)),
           c.photoIds?.length ? h('span', {}, `${c.photoIds.length} photo${c.photoIds.length > 1 ? 's' : ''}`) : null,
+          c.position ? h('span', {}, `Plan : ${nomsPlans.get(c.position.planId) ?? '?'}`) : null,
         ),
       ),
     ),
