@@ -51,6 +51,7 @@ Prévaut sur `docs/CAHIER-DES-CHARGES.md` (historique). Code et données : `docs
 - **Mise en page uniquement dans le modèle** : `donnees.js` prépare, `remplissage.js` remplit.
 - **Originale et calque d'annotations conservés.** Le masquage est la seule exception, et il est définitif.
 - **Dépôt public** : code et modèle vierge seulement. Aucune donnée de visite, aucun nom réel ni jeton, y compris dans les tests et les propriétés des .docx.
+- **Licence** : MIT + Commons Clause v1.0, titulaire SeibZ-1 (`LICENSE`, textes officiels intacts). Toute nouvelle bibliothèque doit avoir une licence compatible.
 
 ## 5. Pièges rencontrés
 
@@ -58,17 +59,13 @@ Prévaut sur `docs/CAHIER-DES-CHARGES.md` (historique). Code et données : `docs
 - **Changer la version** dans `package.json` **et** dans les deux champs en tête de `package-lock.json` (oubli constaté une fois).
 - **Tests sous Node** : JSZip refuse les `Blob` (passer par `arrayBuffer()`) et easy-template-x refuse les `Uint8Array` (`remplirModele` convertit).
 - **Word coupe les balises** en morceaux : `verifierModele` lit chaque paragraphe en entier.
-- **Essais Playwright** :
-  - la page n'est pilotée par le service worker qu'après un rechargement ;
-  - pour simuler une mise à jour, remplacer les fichiers dans le même dossier servi ;
-  - arrêter les serveurs de test restés actifs.
-- **Git** : pas de `git stash` sur du travail non commité.
+- **Essais Playwright** : recharger jusqu'à ce que le service worker pilote la page ; simuler une mise à jour en remplaçant les fichiers du dossier servi ; arrêter les anciens serveurs de test.
 - **Incertain** : après un masquage, l'effacement physique de l'ancienne image sur le disque dépend du navigateur. Non vérifié.
 
 ## 6. Commandes et publication
 
 - `npm ci` : installer (versions figées).
-- `npm test` : 69 tests à la version 0.5.0.
+- `npm test` : 69 tests à la version 0.5.1.
 - `npm run dev` : serveur de développement.
 - `npm run build`, puis `npm run preview` : version de production sur le port 4173.
 - `npx prettier --write src tests` : mise en forme.
@@ -77,13 +74,12 @@ Prévaut sur `docs/CAHIER-DES-CHARGES.md` (historique). Code et données : `docs
   2. lancer les tests et la construction ;
   3. essayer dans Chromium, hors ligne et en mettant à jour une version précédente qui contient des données ;
   4. pousser ;
-  5. l'utilisateur fusionne dans `main` (voir `docs/GUIDE.md`) ;
-  6. GitHub Actions teste et publie ;
-  7. sur l'appareil, « Installer maintenant ».
+  5. l'utilisateur fusionne dans `main` (voir `docs/GUIDE.md`), et GitHub Actions publie ;
+  6. sur l'appareil, « Installer maintenant ».
 
 ## 7. État actuel
 
-- **Version 0.5.0** : les 5 étapes sont livrées et validées sur téléphone.
+- **Version 0.5.1** : les 5 étapes sont livrées et validées sur téléphone ; la 0.5.1 ajoute la licence.
 - Base IndexedDB en version 1 ; format .zip en version 1.
 - **Limites** :
   - plans JPG ou PNG seulement ;
@@ -94,11 +90,10 @@ Prévaut sur `docs/CAHIER-DES-CHARGES.md` (historique). Code et données : `docs
   - au-delà d’environ 100 photos, le rapport met plusieurs secondes (estimation, non mesurée) ;
   - effacer les données de Chrome efface tout : le .zip est la seule sauvegarde.
 - **Idées reportées** :
-  - plans au format PDF ;
-  - zoom dans l'éditeur et déplacement d'une forme ;
-  - version Capacitor de `storageService`.
+  - plans en PDF, zoom dans l'éditeur, déplacement d'une forme, version Capacitor de `storageService`.
 
 ## Entretien
 
 - À la fin de chaque évolution, mettre à jour ce fichier, **sans dépasser 2 pages (environ 900 mots)** : condenser plutôt qu'ajouter.
 - Ne pas recopier `docs/ARCHITECTURE.md` ni `docs/GUIDE.md` : y renvoyer, et les tenir à jour.
+- Après un changement de dépendances, mettre à jour `THIRD-PARTY-NOTICES.md` (bibliothèques présentes dans `dist`, affiché dans Paramètres → Licences).

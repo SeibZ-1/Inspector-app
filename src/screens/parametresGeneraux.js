@@ -133,6 +133,46 @@ export async function ecranParametresGeneraux(conteneur) {
         ? h('p', {}, 'Stockage persistant : accordé.')
         : bandeau('alerte', 'Stockage persistant non accordé : exportez régulièrement vos projets (.zip).'),
     ),
+    h(
+      'section',
+      { class: 'section' },
+      h('h2', {}, 'Licences'),
+      h(
+        'p',
+        { class: 'aide' },
+        'Utilisation, copie et modification gratuites ; vente interdite ; sans garantie. Seul le texte de la licence fait foi.',
+      ),
+      h(
+        'div',
+        { class: 'section-actions' },
+        bouton('Licence de l’application', () => afficherTexte('Licence de l’application', 'licence'), {
+          icone: 'document',
+        }),
+        bouton('Licences des bibliothèques', () => afficherTexte('Licences des bibliothèques', 'bibliotheques'), {
+          icone: 'document',
+        }),
+      ),
+    ),
     h('p', { class: 'aide' }, `Version ${VERSION_APP}`),
   );
+}
+
+/** Textes intégrés à l'application (disponibles hors ligne), chargés seulement à la demande. */
+const TEXTES = {
+  licence: () => import('../../LICENSE?raw'),
+  bibliotheques: () => import('../../THIRD-PARTY-NOTICES.md?raw'),
+};
+
+async function afficherTexte(titre, cle) {
+  try {
+    const { default: texte } = await TEXTES[cle]();
+    await dialogue({
+      titre,
+      contenu: h('pre', { class: 'texte-licence' }, texte),
+      boutons: [{ texte: 'Fermer', valeur: true, variante: 'primaire' }],
+      classe: 'dialogue-large',
+    });
+  } catch (e) {
+    afficherErreur(e, 'Texte indisponible');
+  }
 }
