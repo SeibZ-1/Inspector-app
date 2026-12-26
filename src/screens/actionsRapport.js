@@ -1,6 +1,8 @@
 // Action « Générer le rapport » : choix du tri, préparation des données, remplissage du modèle.
 import { storageService as st } from '../storage/storageService.js';
-import { preparerDonneesRapport } from '../services/rapport/donnees.js';
+import { preparerDonneesRapport, ajuster, TAILLE_PLAN } from '../services/rapport/donnees.js';
+import { aplatirPlan } from '../services/images.js';
+import { pastillesDuPlan } from '../ui/planPleinEcran.js';
 import { remplirModele, nomFichierRapport, ModeleError } from '../services/rapport/remplissage.js';
 import { chargerModele } from '../services/rapport/modele.js';
 import { h } from '../ui/dom.js';
@@ -63,6 +65,30 @@ async function chargerPhotos(constats, progression) {
   return photos;
 }
 
+/** Plans aplatis avec les pastilles des constats validés. */
+async function chargerPlans(projectId, constats, progression) {
+  const plans = await st.listPlans(projectId);
+  const resultat = [];
+  for (const [i, pl] of plans.entries()) {
+    progression(`Préparation des plans (${i + 1}/${plans.length})…`);
+    const blob = await st.getPlanBlob(pl.id);
+    if (!blob) continue;
+    const { width } = ajuster(pl.largeur, pl.hauteur, TAILLE_PLAN);
+    let img;
+    try {
+      img = await aplatirPlan(blob, pastillesDuPlan(constats, pl.id), { largeurAffichee: width });
+    } catch (e) {
+      throw new Error(`Plan « ${pl.nom} » : ${e.message}`);
+    }
+    resultat.push({
+      id: pl.id,
+      nom: pl.nom,
+      image: { donnees: await img.blob.arrayBuffer(), type: img.type, largeur: img.largeur, hauteur: img.hauteur },
+    });
+  }
+  return resultat;
+}
+
 export async function genererRapport(projectId, triParDefaut = 'numero') {
   const brouillon = await st.getDraft(projectId);
   const tri = await choisirTri(triParDefaut, !!brouillon);
@@ -75,10 +101,11 @@ export async function genererRapport(projectId, triParDefaut = 'numero') {
     projet = await st.getProject(projectId);
     const constats = await st.listConstats(projectId);
     const photos = await chargerPhotos(constats, att.message);
+    const plans = await chargerPlans(projectId, constats, att.message);
     att.message('Chargement du modèle Word…');
     const modele = await chargerModele();
     att.message('Remplissage du modèle…');
-    const donnees = preparerDonneesRapport({ projet, constats, tri, photos });
+    const donnees = preparerDonneesRapport({ projet, constats, tri, photos, plans });
     blob = new Blob([await remplirModele(modele.donnees, donnees)], { type: TYPE_DOCX });
   } catch (e) {
     att.fermer();

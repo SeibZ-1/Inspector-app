@@ -16,6 +16,7 @@ import { telecharger } from '../ui/fichiers.js';
 import { nomFichier } from '../domain/format.js';
 import { setSaisieEnCours, brouillonsDeSession } from '../ui/etat.js';
 import { demanderBrouillon } from './ouvrirConstat.js';
+import { ouvrirPlan, pastillesDuPlan, couleursPastille } from '../ui/planPleinEcran.js';
 
 const DELAI_ENREGISTREMENT = 400; // ms
 
@@ -411,7 +412,88 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
     if (r === 'telecharger') telechargerPhoto(id, i);
   }
 
+  /* ---------- localisation sur un plan ---------- */
+  const plans = await st.listPlans(projectId);
+  const autresConstats = plans.length ? await st.listConstats(projectId) : [];
+  const zonePlan = h('div', { class: 'zone-plan' });
+
+  function rendrePlan() {
+    const pl = plans.find((p) => p.id === donnees.position?.planId);
+    if (!plans.length) {
+      zonePlan.replaceChildren(
+        h('p', { class: 'aide' }, 'Aucun plan dans ce projet. Ajoutez-en depuis la page du projet (bouton « Plans »).'),
+      );
+      return;
+    }
+    zonePlan.replaceChildren(
+      pl
+        ? h(
+            'p',
+            { class: 'plan-etat' },
+            h('span', { class: 'pastille-mini', style: { background: couleursPastille(donnees.criticite).couleur } }),
+            'Placé sur ',
+            h('strong', {}, pl.nom),
+          )
+        : h('p', { class: 'plan-etat' }, 'Non localisé sur un plan.'),
+      h(
+        'div',
+        { class: 'boutons-photo' },
+        pl ? bouton('Modifier la position', () => placer(pl), { icone: 'epingle' }) : null,
+        bouton(pl ? 'Changer de plan' : 'Placer sur un plan', () => choisirPlan(), { icone: 'plan' }),
+        pl ? bouton('Retirer du plan', retirerDuPlan, { variante: 'discret' }) : null,
+      ),
+    );
+  }
+
+  async function choisirPlan() {
+    let pl = plans[0];
+    if (plans.length > 1) {
+      const id = await dialogue({
+        titre: 'Choisir le plan',
+        contenu: h('p', {}, `Sur quel plan placer le constat n° ${numero} ?`),
+        boutons: [...plans.map((p) => ({ texte: p.nom, valeur: p.id })), { texte: 'Annuler', valeur: null }],
+        classe: 'choix-liste',
+      });
+      if (!id) return;
+      pl = plans.find((p) => p.id === id);
+    }
+    await placer(pl);
+  }
+
+  async function placer(pl) {
+    try {
+      const blob = await st.getPlanBlob(pl.id);
+      if (!blob) throw new Error('Image du plan introuvable.');
+      const actuel = donnees.position?.planId === pl.id ? donnees.position : null;
+      const pos = await ouvrirPlan({
+        plan: pl,
+        blob,
+        pastilles: pastillesDuPlan(autresConstats, pl.id, { sauf: original?.id }),
+        active: { numero, criticite: donnees.criticite, x: actuel?.x, y: actuel?.y },
+      });
+      if (!pos) return;
+      donnees.position = { planId: pl.id, x: arrondi(pos.x), y: arrondi(pos.y) };
+      marquerModifie();
+      rendrePlan();
+      toast(`Constat placé sur « ${pl.nom} »`);
+    } catch (e) {
+      afficherErreur(e);
+    }
+  }
+
+  async function retirerDuPlan() {
+    if (!(await confirmer('Retirer du plan ?', 'Le constat ne sera plus localisé sur un plan.', { oui: 'Retirer' }))) {
+      return;
+    }
+    donnees.position = null;
+    marquerModifie();
+    rendrePlan();
+  }
+
+  const arrondi = (v) => Math.round(v * 10000) / 10000;
+
   await rendrePhotos();
+  rendrePlan();
   if (estObsolete()) return;
 
   contenu.append(
@@ -431,6 +513,7 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
       ),
       h('fieldset', { class: 'champ' }, h('legend', {}, 'Statut'), h('div', { class: 'segments' }, boutonsStatut)),
     ),
+    h('section', { class: 'section' }, h('h2', {}, 'Localisation sur un plan'), zonePlan),
     h(
       'section',
       { class: 'section' },

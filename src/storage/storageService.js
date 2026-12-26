@@ -557,7 +557,7 @@ export function saveDraft(draft) {
 /** Valide le brouillon : crée ou remplace le constat, puis supprime le brouillon. */
 export function commitDraft(draftId) {
   return protege(async () => {
-    return enTransaction([S.projects, S.constats, S.drafts, S.photos, S.media], async (tx) => {
+    return enTransaction([S.projects, S.constats, S.drafts, S.photos, S.media, S.plans], async (tx) => {
       const draft = await tx.objectStore(S.drafts).get(draftId);
       if (!draft) throw new ValidationError("Ce brouillon n'existe plus.");
       const d = draft.donnees;
@@ -566,6 +566,7 @@ export function commitDraft(draftId) {
       const projet = await tx.objectStore(S.projects).get(draft.projectId);
       if (!projet) throw new ValidationError("Ce projet n'existe plus.");
       if (d.categorieId && !projet.categories.some((c) => c.id === d.categorieId)) d.categorieId = null;
+      if (d.position && !(await tx.objectStore(S.plans).get(d.position.planId))) d.position = null;
 
       const date = maintenant();
       const id = draft.constatId ?? nouvelId();
@@ -791,7 +792,7 @@ export function extractProject(projectId) {
     return {
       projet,
       constats,
-      plans,
+      plans: plans.sort((a, b) => a.ordre - b.ordre).map(({ miniatureId, ...p }) => p),
       photos: photos.map(({ miniatureId, ...p }) => p),
       medias,
       aBrouillon,
@@ -851,7 +852,13 @@ export function importProject(d) {
           .add({ id: nid(m.id), projectId: projet.id, role: m.role, type: m.type, blob: m.blob });
       }
       for (const pl of d.plans) {
-        await tx.objectStore(S.plans).add({ ...pl, id: nid(pl.id), projectId: projet.id, mediaId: nid(pl.mediaId) });
+        await tx.objectStore(S.plans).add({
+          ...pl,
+          id: nid(pl.id),
+          projectId: projet.id,
+          mediaId: nid(pl.mediaId),
+          miniatureId: nid(pl.miniatureId),
+        });
       }
       for (const ph of d.photos) {
         await tx.objectStore(S.photos).add({
@@ -875,6 +882,176 @@ export function importProject(d) {
       return projet;
     }),
   );
+}
+
+/* ------------------------------------------------------------------ */
+/* Plans des lieux                                                     */
+/* ------------------------------------------------------------------ */
+//
+// Le plan est conservé dans sa résolution d'origine (aucune compression).
+// Une miniature est stockée à part pour les listes. Les positions des constats
+// sont relatives (0 à 1), indépendantes de la taille d'affichage.
+
+/** Plans du projet, dans l'ordre choisi. */
+export function listPlans(projectId) {
+  return protege(async () =>
+    (await base().getAllFromIndex(S.plans, 'projectId', projectId)).sort((a, b) => a.ordre - b.ordre),
+  );
+}
+
+export function getPlan(planId) {
+  return protege(() => base().get(S.plans, planId));
+}
+
+/** Image d'origine du plan. */
+export function getPlanBlob(planId) {
+  return protege(async () => {
+    const pl = await base().get(S.plans, planId);
+    return pl ? ((await base().get(S.media, pl.mediaId))?.blob ?? null) : null;
+  });
+}
+
+/** Miniature du plan (à défaut, l'image d'origine). */
+export function getPlanThumbnailBlob(planId) {
+  return protege(async () => {
+    const pl = await base().get(S.plans, planId);
+    if (!pl) return null;
+    const m =
+      (pl.miniatureId && (await base().get(S.media, pl.miniatureId))) || (await base().get(S.media, pl.mediaId));
+    return m?.blob ?? null;
+  });
+}
+
+function nomPlanValide(nom) {
+  const n = String(nom ?? '').trim();
+  if (!n) throw new ValidationError('Le nom du plan est obligatoire.');
+  return n;
+}
+
+async function ecrireMediasPlan(tx, projectId, image) {
+  const mediaId = nouvelId();
+  const miniatureId = nouvelId();
+  await tx.objectStore(S.media).add({ id: mediaId, projectId, role: 'plan', type: image.type, blob: image.blob });
+  await tx
+    .objectStore(S.media)
+    .add({ id: miniatureId, projectId, role: 'miniature', type: image.miniature.type, blob: image.miniature });
+  return { mediaId, miniatureId };
+}
+
+/**
+ * Ajoute un plan à la fin de la liste.
+ * @param {{nom, blob, type, largeur, hauteur, miniature}} image  blob = fichier d'origine
+ */
+export function addPlan(projectId, image) {
+  return protege(() =>
+    enTransaction([S.projects, S.plans, S.media], async (tx) => {
+      const nom = nomPlanValide(image.nom);
+      if (!(await tx.objectStore(S.projects).get(projectId))) throw new ValidationError("Ce projet n'existe plus.");
+      const existants = await tx.objectStore(S.plans).index('projectId').getAll(projectId);
+      const plan = {
+        id: nouvelId(),
+        projectId,
+        nom,
+        ordre: existants.reduce((m, p) => Math.max(m, p.ordre), 0) + 1,
+        type: image.type,
+        largeur: image.largeur,
+        hauteur: image.hauteur,
+        ajouteLe: maintenant(),
+        ...(await ecrireMediasPlan(tx, projectId, image)),
+      };
+      await tx.objectStore(S.plans).add(plan);
+      await toucher(tx, projectId);
+      return plan;
+    }),
+  );
+}
+
+export function renamePlan(planId, nom) {
+  return protege(() =>
+    enTransaction([S.projects, S.plans], async (tx) => {
+      const pl = await tx.objectStore(S.plans).get(planId);
+      if (!pl) throw new ValidationError("Ce plan n'existe plus.");
+      pl.nom = nomPlanValide(nom);
+      await tx.objectStore(S.plans).put(pl);
+      await toucher(tx, pl.projectId);
+      return pl;
+    }),
+  );
+}
+
+/** Remplace l'image du plan. Les positions relatives des constats sont conservées. */
+export function replacePlanImage(planId, image) {
+  return protege(() =>
+    enTransaction([S.projects, S.plans, S.media], async (tx) => {
+      const pl = await tx.objectStore(S.plans).get(planId);
+      if (!pl) throw new ValidationError("Ce plan n'existe plus.");
+      await tx.objectStore(S.media).delete(pl.mediaId);
+      if (pl.miniatureId) await tx.objectStore(S.media).delete(pl.miniatureId);
+      Object.assign(pl, {
+        type: image.type,
+        largeur: image.largeur,
+        hauteur: image.hauteur,
+        ...(await ecrireMediasPlan(tx, pl.projectId, image)),
+      });
+      await tx.objectStore(S.plans).put(pl);
+      await toucher(tx, pl.projectId);
+      return pl;
+    }),
+  );
+}
+
+/** Supprime le plan : les constats perdent leur position, ils ne sont jamais supprimés. */
+export function deletePlan(planId) {
+  return protege(() =>
+    enTransaction([S.projects, S.plans, S.media, S.constats, S.drafts], async (tx) => {
+      const pl = await tx.objectStore(S.plans).get(planId);
+      if (!pl) return;
+      const date = maintenant();
+      for (const c of await tx.objectStore(S.constats).index('projectId').getAll(pl.projectId)) {
+        if (c.position?.planId === planId)
+          await tx.objectStore(S.constats).put({ ...c, position: null, modifieLe: date });
+      }
+      for (const d of await tx.objectStore(S.drafts).index('projectId').getAll(pl.projectId)) {
+        if (d.donnees.position?.planId === planId) {
+          await tx.objectStore(S.drafts).put({ ...d, donnees: { ...d.donnees, position: null } });
+        }
+      }
+      await tx.objectStore(S.media).delete(pl.mediaId);
+      if (pl.miniatureId) await tx.objectStore(S.media).delete(pl.miniatureId);
+      await tx.objectStore(S.plans).delete(planId);
+      await toucher(tx, pl.projectId, date);
+    }),
+  );
+}
+
+/** Nouvel ordre des plans (liste complète des identifiants). */
+export function reorderPlans(projectId, ids) {
+  return protege(() =>
+    enTransaction([S.projects, S.plans], async (tx) => {
+      const plans = await tx.objectStore(S.plans).index('projectId').getAll(projectId);
+      if (ids.length !== plans.length || !plans.every((p) => ids.includes(p.id))) {
+        throw new ValidationError('La liste des plans a changé : rechargez la page.');
+      }
+      for (const p of plans) await tx.objectStore(S.plans).put({ ...p, ordre: ids.indexOf(p.id) + 1 });
+      await toucher(tx, projectId);
+    }),
+  );
+}
+
+/** Numéros des constats (et du brouillon) positionnés sur ce plan. */
+export function constatsOnPlan(planId) {
+  return protege(async () => {
+    const pl = await base().get(S.plans, planId);
+    if (!pl) return { constats: [], brouillon: false };
+    const constats = (await base().getAllFromIndex(S.constats, 'projectId', pl.projectId)).filter(
+      (c) => c.position?.planId === planId,
+    );
+    const drafts = await base().getAllFromIndex(S.drafts, 'projectId', pl.projectId);
+    return {
+      constats: constats.map((c) => c.numero).sort((a, b) => a - b),
+      brouillon: drafts.some((d) => d.donnees.position?.planId === planId),
+    };
+  });
 }
 
 /* Regroupement pratique pour l'import : `import { storageService } from ...` */
@@ -912,4 +1089,14 @@ export const storageService = {
   purgeAutorisee,
   extractProject,
   importProject,
+  listPlans,
+  getPlan,
+  getPlanBlob,
+  getPlanThumbnailBlob,
+  addPlan,
+  renamePlan,
+  replacePlanImage,
+  deletePlan,
+  reorderPlans,
+  constatsOnPlan,
 };
