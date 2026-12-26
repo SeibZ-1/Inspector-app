@@ -412,12 +412,17 @@ export function getConstat(id) {
   return protege(() => base().get(S.constats, id));
 }
 
+async function supprimerMediasPhoto(tx, ph) {
+  if (ph.mediaId) await tx.objectStore(S.media).delete(ph.mediaId);
+  if (ph.miniatureId) await tx.objectStore(S.media).delete(ph.miniatureId);
+}
+
 /** Supprime les photos (et leurs médias) appartenant à ownerId, sauf celles de `garder`. */
 async function supprimerPhotos(tx, ownerId, garder = new Set()) {
   const photos = tx.objectStore(S.photos);
   for (const ph of await photos.index('ownerId').getAll(ownerId)) {
     if (garder.has(ph.id)) continue;
-    if (ph.mediaId) await tx.objectStore(S.media).delete(ph.mediaId);
+    await supprimerMediasPhoto(tx, ph);
     await photos.delete(ph.id);
   }
 }
@@ -628,6 +633,250 @@ export function draftHasChanges(draft, constatOriginal = null) {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Photos                                                              */
+/* ------------------------------------------------------------------ */
+//
+// Une photo ajoutée pendant la saisie appartient au BROUILLON (ownerId = id du brouillon).
+// À la validation, elle passe au constat ; si le brouillon est abandonné, elle est supprimée.
+// Une photo retirée du brouillon n'est réellement supprimée qu'à la validation.
+
+/**
+ * Ajoute une photo (déjà compressée) au brouillon, en une seule transaction.
+ * @param {string} draftId
+ * @param {{blob: Blob, largeur: number, hauteur: number, miniature: Blob}} image
+ * @returns {Promise<{photo: object, draft: object}>}
+ */
+export function addPhotoToDraft(draftId, { blob, largeur, hauteur, miniature }) {
+  return protege(() =>
+    enTransaction([S.drafts, S.photos, S.media], async (tx) => {
+      const draft = await tx.objectStore(S.drafts).get(draftId);
+      if (!draft) throw new ValidationError("Ce brouillon n'existe plus.");
+      const date = maintenant();
+      const photo = {
+        id: nouvelId(),
+        projectId: draft.projectId,
+        ownerId: draft.id,
+        mediaId: nouvelId(),
+        miniatureId: nouvelId(),
+        type: blob.type || 'image/jpeg',
+        largeur,
+        hauteur,
+        ajouteLe: date,
+        annotations: [], // calque vectoriel (étape 5)
+        masquee: false,
+      };
+      await tx
+        .objectStore(S.media)
+        .add({ id: photo.mediaId, projectId: draft.projectId, role: 'photo', type: photo.type, blob });
+      await tx.objectStore(S.media).add({
+        id: photo.miniatureId,
+        projectId: draft.projectId,
+        role: 'miniature',
+        type: miniature.type,
+        blob: miniature,
+      });
+      await tx.objectStore(S.photos).add(photo);
+      draft.donnees.photoIds = [...(draft.donnees.photoIds ?? []), photo.id];
+      draft.majLe = date;
+      await tx.objectStore(S.drafts).put(draft);
+      return { photo, draft };
+    }),
+  );
+}
+
+/** Métadonnées des photos demandées, dans le même ordre (les photos introuvables sont ignorées). */
+export function getPhotos(ids) {
+  return protege(async () => {
+    const tx = base().transaction(S.photos);
+    const res = [];
+    for (const id of ids ?? []) {
+      const ph = await tx.store.get(id);
+      if (ph) res.push(ph);
+    }
+    await tx.done;
+    return res;
+  });
+}
+
+/** Image « originale » de l'application (JPEG compressé). */
+export function getPhotoBlob(photoId) {
+  return protege(async () => {
+    const ph = await base().get(S.photos, photoId);
+    if (!ph) return null;
+    return (await base().get(S.media, ph.mediaId))?.blob ?? null;
+  });
+}
+
+/** Miniature (pour les listes) ; à défaut, l'image complète. */
+export function getThumbnailBlob(photoId) {
+  return protege(async () => {
+    const ph = await base().get(S.photos, photoId);
+    if (!ph) return null;
+    const m =
+      (ph.miniatureId && (await base().get(S.media, ph.miniatureId))) || (await base().get(S.media, ph.mediaId));
+    return m?.blob ?? null;
+  });
+}
+
+/** Nombre de photos du projet (constats et brouillon). */
+export function countPhotos(projectId) {
+  return protege(() => base().countFromIndex(S.photos, 'projectId', projectId));
+}
+
+/**
+ * Purge : supprime toutes les photos du projet et leurs médias (annotations comprises).
+ * Les textes et les plans sont conservés. C'est une modification du projet.
+ * Refusée si aucun export .zip n'a été fait depuis la dernière modification.
+ */
+export function purgePhotos(projectId) {
+  return protege(() =>
+    enTransaction([S.projects, S.constats, S.drafts, S.photos, S.media], async (tx) => {
+      const projet = await tx.objectStore(S.projects).get(projectId);
+      if (!projet) throw new ValidationError("Ce projet n'existe plus.");
+      if (!purgeAutorisee(projet)) {
+        throw new ValidationError('Exportez d’abord le projet (.zip) : aucun export depuis la dernière modification.');
+      }
+      const photos = tx.objectStore(S.photos);
+      for (const ph of await photos.index('projectId').getAll(projectId)) {
+        await supprimerMediasPhoto(tx, ph);
+        await photos.delete(ph.id);
+      }
+      const date = maintenant();
+      for (const c of await tx.objectStore(S.constats).index('projectId').getAll(projectId)) {
+        if (c.photoIds?.length) await tx.objectStore(S.constats).put({ ...c, photoIds: [], modifieLe: date });
+      }
+      for (const d of await tx.objectStore(S.drafts).index('projectId').getAll(projectId)) {
+        if (d.donnees.photoIds?.length)
+          await tx.objectStore(S.drafts).put({ ...d, donnees: { ...d.donnees, photoIds: [] } });
+      }
+      projet.modifieLe = date;
+      await tx.objectStore(S.projects).put(projet);
+    }),
+  );
+}
+
+/** Vrai si un export .zip a été fait depuis la dernière modification. */
+export function purgeAutorisee(projet) {
+  return !!projet?.dernierExportZip && projet.dernierExportZip >= projet.modifieLe;
+}
+
+/* ------------------------------------------------------------------ */
+/* Sauvegarde : extraction et restauration d'un projet complet         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Toutes les données validées du projet, pour l'export .zip.
+ * Les brouillons et les miniatures (recalculées à l'import) ne sont pas inclus.
+ */
+export function extractProject(projectId) {
+  return protege(async () => {
+    const tx = base().transaction([S.projects, S.constats, S.plans, S.photos, S.media, S.drafts]);
+    const projet = await tx.objectStore(S.projects).get(projectId);
+    if (!projet) throw new ValidationError("Ce projet n'existe plus.");
+    const constats = await tx.objectStore(S.constats).index('projectId').getAll(projectId);
+    const plans = await tx.objectStore(S.plans).index('projectId').getAll(projectId);
+    const idsConstats = new Set(constats.map((c) => c.id));
+    const photos = (await tx.objectStore(S.photos).index('projectId').getAll(projectId)).filter((p) =>
+      idsConstats.has(p.ownerId),
+    );
+    const besoin = new Set([...photos.map((p) => p.mediaId), ...plans.map((p) => p.mediaId)]);
+    const medias = [];
+    for (const id of besoin) {
+      const m = await tx.objectStore(S.media).get(id);
+      if (m) medias.push({ id: m.id, role: m.role, type: m.type, blob: m.blob });
+    }
+    const aBrouillon = (await tx.objectStore(S.drafts).index('projectId').count(projectId)) > 0;
+    await tx.done;
+    return {
+      projet,
+      constats,
+      plans,
+      photos: photos.map(({ miniatureId, ...p }) => p),
+      medias,
+      aBrouillon,
+    };
+  });
+}
+
+/**
+ * Restaure un projet exporté, en UNE transaction (un import interrompu ne modifie rien).
+ * Les données doivent avoir été vérifiées avant (voir sauvegarde.js).
+ * Si le projet (ou un de ses éléments) existe déjà, une COPIE est créée :
+ * nouveaux identifiants internes, nom suivi de « (copie) », numéros inchangés.
+ * Jamais de fusion ni de remplacement.
+ * @param {{projet, constats, plans, photos, medias}} d  photos avec miniatureId, medias avec blob
+ */
+export function importProject(d) {
+  return protege(() =>
+    enTransaction([S.projects, S.constats, S.plans, S.photos, S.media], async (tx) => {
+      const existe = async (store, id) => id != null && (await tx.objectStore(store).getKey(id)) !== undefined;
+      const projetExiste = await existe(S.projects, d.projet.id);
+      let conflit = projetExiste;
+      const verifs = [
+        ...d.constats.map((x) => [S.constats, x.id]),
+        ...d.plans.map((x) => [S.plans, x.id]),
+        ...d.photos.map((x) => [S.photos, x.id]),
+        ...d.medias.map((x) => [S.media, x.id]),
+      ];
+      for (const [store, id] of verifs) {
+        if (conflit) break;
+        conflit = await existe(store, id);
+      }
+
+      // Table de correspondance des identifiants (identité s'il n'y a pas de conflit)
+      const ids = new Map();
+      const nid = (ancien) => {
+        if (ancien == null) return ancien;
+        if (!conflit) return ancien;
+        if (!ids.has(ancien)) ids.set(ancien, nouvelId());
+        return ids.get(ancien);
+      };
+
+      const date = maintenant();
+      const projet = {
+        ...d.projet,
+        id: nid(d.projet.id),
+        nom: projetExiste ? `${d.projet.nom} (copie)` : d.projet.nom,
+        compteurConstats: Math.max(d.projet.compteurConstats || 0, ...d.constats.map((c) => c.numero), 0),
+        creeLe: date,
+        modifieLe: date,
+        dernierExportZip: date, // le .zip importé est une sauvegarde de cet état
+        dernierRapport: null,
+      };
+      await tx.objectStore(S.projects).add(projet);
+      for (const m of d.medias) {
+        await tx
+          .objectStore(S.media)
+          .add({ id: nid(m.id), projectId: projet.id, role: m.role, type: m.type, blob: m.blob });
+      }
+      for (const pl of d.plans) {
+        await tx.objectStore(S.plans).add({ ...pl, id: nid(pl.id), projectId: projet.id, mediaId: nid(pl.mediaId) });
+      }
+      for (const ph of d.photos) {
+        await tx.objectStore(S.photos).add({
+          ...ph,
+          id: nid(ph.id),
+          projectId: projet.id,
+          ownerId: nid(ph.ownerId),
+          mediaId: nid(ph.mediaId),
+          miniatureId: nid(ph.miniatureId),
+        });
+      }
+      for (const c of d.constats) {
+        await tx.objectStore(S.constats).add({
+          ...c,
+          id: nid(c.id),
+          projectId: projet.id,
+          photoIds: (c.photoIds ?? []).map(nid),
+          position: c.position ? { ...c.position, planId: nid(c.position.planId) } : null,
+        });
+      }
+      return projet;
+    }),
+  );
+}
+
 /* Regroupement pratique pour l'import : `import { storageService } from ...` */
 export const storageService = {
   init,
@@ -654,4 +903,13 @@ export const storageService = {
   commitDraft,
   discardDraft,
   draftHasChanges,
+  addPhotoToDraft,
+  getPhotos,
+  getPhotoBlob,
+  getThumbnailBlob,
+  countPhotos,
+  purgePhotos,
+  purgeAutorisee,
+  extractProject,
+  importProject,
 };

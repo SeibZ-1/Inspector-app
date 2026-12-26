@@ -48,3 +48,16 @@ export function nouvelId() {
   // Repli pour de très vieux navigateurs
   return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
 }
+
+/**
+ * Nom de fichier sans caractères interdits (Windows, Android) :
+ * retire \ / : * ? " < > | et les caractères de contrôle, réduit les espaces.
+ */
+export function nomFichier(texte, longueurMax = 120) {
+  const propre = String(texte ?? '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/, '');
+  return (propre || 'sans nom').slice(0, longueurMax).trim();
+}

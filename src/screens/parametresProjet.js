@@ -5,6 +5,7 @@ import { page, bandeau } from '../ui/layout.js';
 import { aller } from '../router.js';
 import { aujourdHuiISO, nouvelId, dateHeure } from '../domain/format.js';
 import { CATEGORIES_DE_DEPART } from '../domain/constants.js';
+import { exporterProjet, purgerPhotos } from './actionsSauvegarde.js';
 import { dialogue, confirmer, informer, afficherErreur, toast } from '../ui/dialog.js';
 
 export async function ecranParametresProjet(conteneur, { id }) {
@@ -204,16 +205,53 @@ export async function ecranParametresProjet(conteneur, { id }) {
   );
 
   /* ---------- actions (projet existant uniquement) ---------- */
+  const infoExport = h('p', { class: 'aide' });
+  const btnPurger = bouton('Purger les photos locales', purger);
+  const raisonPurge = h('p', { class: 'aide' });
+
+  /** Met à jour l'état du bouton de purge et la date du dernier export. */
+  async function majActions() {
+    const p = await st.getProject(id);
+    const n = await st.countPhotos(id);
+    infoExport.textContent = p.dernierExportZip
+      ? `Dernier export : ${dateHeure(p.dernierExportZip)}${st.purgeAutorisee(p) ? '.' : ' (projet modifié depuis).'}`
+      : 'Aucun export .zip pour l’instant.';
+    btnPurger.disabled = n === 0 || !st.purgeAutorisee(p);
+    raisonPurge.textContent =
+      n === 0
+        ? 'Aucune photo à purger.'
+        : st.purgeAutorisee(p)
+          ? `${n} photo(s) sur cet appareil.`
+          : `Bloqué : exportez d’abord le projet (.zip). Aucun export depuis la dernière modification. (${n} photo(s))`;
+  }
+
+  async function exporter() {
+    if (modifie) {
+      await informer(
+        'Modifications non enregistrées',
+        'Enregistrez d’abord les modifications de cette page : l’export contient la dernière version enregistrée.',
+      );
+      return;
+    }
+    await exporterProjet(id);
+    await majActions();
+  }
+
+  async function purger() {
+    if (await purgerPhotos(id)) await majActions();
+  }
+
   if (!creation) {
+    await majActions();
     contenu.append(
       h(
         'section',
         { class: 'section' },
         h('h2', {}, 'Actions'),
-        bouton('Exporter le projet (.zip)', null, { icone: 'telecharger', disabled: true }),
-        h('p', { class: 'aide' }, 'Disponible à l’étape 2.'),
-        bouton('Purger les photos locales', null, { disabled: true }),
-        h('p', { class: 'aide' }, 'Disponible à l’étape 2 (après un export .zip).'),
+        bouton('Exporter le projet (.zip)', exporter, { icone: 'telecharger' }),
+        infoExport,
+        btnPurger,
+        raisonPurge,
         bouton('Supprimer le projet', supprimerProjet, { variante: 'danger', icone: 'poubelle' }),
       ),
     );

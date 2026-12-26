@@ -71,9 +71,21 @@ export async function ecranProjet(conteneur, { id }) {
     ),
   );
 
+  // Miniatures : chargées une fois, libérées en quittant l'écran
+  const miniatures = new Map();
+  for (const c of constats) {
+    const id = c.photoIds?.[0];
+    if (id && !miniatures.has(id)) {
+      const b = await st.getThumbnailBlob(id).catch(() => null);
+      miniatures.set(id, b ? URL.createObjectURL(b) : null);
+    }
+  }
+
   function rendre() {
     liste.replaceChildren(
-      ...trierConstats(constats, tri, projet.categories).map((c) => carteConstat(c, projet, ouvrir)),
+      ...trierConstats(constats, tri, projet.categories).map((c) =>
+        carteConstat(c, projet, ouvrir, miniatures.get(c.photoIds?.[0]) ?? null),
+      ),
     );
   }
 
@@ -98,6 +110,10 @@ export async function ecranProjet(conteneur, { id }) {
     );
     rendre();
   }
+
+  return () => {
+    for (const u of miniatures.values()) if (u) URL.revokeObjectURL(u);
+  };
 }
 
 export function badgeCriticite(id) {
@@ -106,7 +122,7 @@ export function badgeCriticite(id) {
   return h('span', { class: 'badge', style: { background: c.couleur, color: c.texte } }, c.label);
 }
 
-function carteConstat(c, projet, ouvrir) {
+function carteConstat(c, projet, ouvrir, urlMiniature) {
   const cat = projet.categories.find((k) => k.id === c.categorieId);
   const extrait = (c.description || '').trim();
   return h(
@@ -115,7 +131,11 @@ function carteConstat(c, projet, ouvrir) {
     h(
       'button',
       { type: 'button', class: 'carte carte-constat', onclick: () => ouvrir(c.id) },
-      h('div', { class: 'miniature', 'aria-hidden': 'true' }, h('span', {}, c.numero)),
+      h(
+        'div',
+        { class: 'miniature', 'aria-hidden': 'true' },
+        urlMiniature ? h('img', { src: urlMiniature, alt: '' }) : h('span', {}, c.numero),
+      ),
       h(
         'div',
         { class: 'carte-corps' },
@@ -133,6 +153,7 @@ function carteConstat(c, projet, ouvrir) {
           c.sousLocalisation ? h('span', {}, c.sousLocalisation) : null,
           h('span', {}, cat ? cat.nom : 'Sans catégorie'),
           h('span', {}, dateHeure(c.creeLe)),
+          c.photoIds?.length ? h('span', {}, `${c.photoIds.length} photo${c.photoIds.length > 1 ? 's' : ''}`) : null,
         ),
       ),
     ),

@@ -5,12 +5,15 @@
 //   (0,4 s après la dernière frappe, et immédiatement si la page passe en arrière-plan) ;
 // - le constat réel n'est créé ou modifié qu'au clic sur « Enregistrer le constat ».
 import { storageService as st, StorageQuotaError } from '../storage/storageService.js';
-import { h, bouton, champ } from '../ui/dom.js';
+import { h, bouton, champ, icone } from '../ui/dom.js';
 import { page, bandeau } from '../ui/layout.js';
 import { aller } from '../router.js';
 import { dateHeure } from '../domain/format.js';
 import { CRITICITES, STATUTS } from '../domain/constants.js';
-import { confirmer, informer, afficherErreur, toast } from '../ui/dialog.js';
+import { confirmer, informer, afficherErreur, toast, dialogue } from '../ui/dialog.js';
+import { preparerPhoto } from '../services/images.js';
+import { telecharger } from '../ui/fichiers.js';
+import { nomFichier } from '../domain/format.js';
 import { setSaisieEnCours, brouillonsDeSession } from '../ui/etat.js';
 import { demanderBrouillon } from './ouvrirConstat.js';
 
@@ -85,6 +88,13 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
   const etat = h('p', { class: 'etat-enregistrement', role: 'status', 'aria-live': 'polite' });
   const zoneErreur = h('div');
 
+  /** Ajoute une tâche à la file (les accès à la base se suivent, jamais en parallèle). */
+  function enFile(tache) {
+    const p = file.then(tache);
+    file = p.catch(() => {});
+    return p;
+  }
+
   function marquerModifie() {
     aEnregistrer = true;
     etat.textContent = 'Modification en cours…';
@@ -92,10 +102,14 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
     minuteur = setTimeout(enregistrerBrouillon, DELAI_ENREGISTREMENT);
   }
 
-  /** Enregistre le brouillon maintenant. Renvoie une promesse résolue une fois écrit. */
-  function enregistrerBrouillon() {
+  /**
+   * Enregistre le brouillon maintenant. Renvoie une promesse résolue une fois écrit.
+   * forcer : enregistre (et crée le brouillon si besoin) même sans modification.
+   */
+  function enregistrerBrouillon(options) {
     clearTimeout(minuteur);
-    file = file.then(async () => {
+    if (options?.forcer === true) aEnregistrer = true;
+    return enFile(async () => {
       if (!aEnregistrer || termine) return;
       aEnregistrer = false;
       try {
@@ -122,7 +136,6 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
         );
       }
     });
-    return file;
   }
 
   const surVisibilite = () => {
@@ -210,6 +223,197 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
     ),
   );
 
+  /* ---------- photos ---------- */
+  const urls = new Map(); // photoId -> adresse temporaire de la miniature
+  const photosConnues = new Map((await st.getPhotos(donnees.photoIds)).map((p) => [p.id, p]));
+  const grillePhotos = h('ul', { class: 'grille-photos', 'aria-label': 'Photos du constat' });
+  const resumePhotos = h('p', { class: 'aide' });
+  const idsAffiches = () => donnees.photoIds.filter((id) => photosConnues.has(id));
+  const legende = (i) => `Photo ${numero}.${i + 1}`;
+
+  async function urlMiniature(id) {
+    if (!urls.has(id)) {
+      const b = await st.getThumbnailBlob(id);
+      urls.set(id, b ? URL.createObjectURL(b) : '');
+    }
+    return urls.get(id);
+  }
+
+  async function rendrePhotos() {
+    const ids = idsAffiches();
+    resumePhotos.textContent = ids.length
+      ? `${ids.length} photo${ids.length > 1 ? 's' : ''}. Touchez une photo pour l’agrandir.`
+      : 'Aucune photo.';
+    const items = [];
+    for (const [i, id] of ids.entries()) {
+      const leg = legende(i);
+      items.push(
+        h(
+          'li',
+          {},
+          h(
+            'figure',
+            { class: 'photo' },
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'photo-apercu',
+                'aria-label': `Agrandir ${leg}`,
+                onclick: () => voirPhoto(id, i),
+              },
+              h('img', { src: await urlMiniature(id), alt: leg, loading: 'lazy' }),
+            ),
+            h('figcaption', {}, leg),
+            h(
+              'div',
+              { class: 'photo-actions' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn-icone',
+                  'aria-label': `Télécharger une copie de la ${leg}`,
+                  title: 'Télécharger une copie',
+                  onclick: () => telechargerPhoto(id, i),
+                },
+                icone('telecharger'),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn-icone btn-icone-danger',
+                  'aria-label': `Supprimer la ${leg}`,
+                  title: 'Supprimer',
+                  onclick: () => retirerPhoto(id, i),
+                },
+                icone('poubelle'),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    grillePhotos.replaceChildren(...items);
+  }
+
+  const inputCamera = h('input', {
+    type: 'file',
+    accept: 'image/*',
+    capture: 'environment',
+    hidden: true,
+    onchange: (e) => ajouterFichiers([...e.target.files]),
+  });
+  const inputGalerie = h('input', {
+    type: 'file',
+    accept: 'image/jpeg,image/png,image/*',
+    multiple: true,
+    hidden: true,
+    onchange: (e) => ajouterFichiers([...e.target.files]),
+  });
+
+  /** Le brouillon est OBLIGATOIREMENT enregistré avant d'ouvrir l'appareil photo ou la galerie :
+   *  Android peut fermer la page pendant la prise de vue. */
+  async function ouvrirSelecteur(input) {
+    await enregistrerBrouillon({ forcer: true });
+    if (aEnregistrer) return; // échec de l'enregistrement : le message est déjà affiché
+    input.value = '';
+    input.click();
+  }
+
+  async function ajouterFichiers(fichiers) {
+    if (!fichiers.length) return;
+    const erreurs = [];
+    let ajoutees = 0;
+    for (const [i, f] of fichiers.entries()) {
+      etat.textContent = `Traitement de la photo ${i + 1} sur ${fichiers.length}…`;
+      let image;
+      try {
+        image = await preparerPhoto(f);
+      } catch (e) {
+        erreurs.push(e.message);
+        continue;
+      }
+      try {
+        await enFile(async () => {
+          if (termine) return;
+          if (!draft) {
+            draft = await st.startEditDraft(original.id);
+            brouillonsDeSession.ajouter(draft.id);
+          }
+          const r = await st.addPhotoToDraft(draft.id, image);
+          photosConnues.set(r.photo.id, r.photo);
+          donnees.photoIds = [...donnees.photoIds, r.photo.id];
+          draft = { ...draft, majLe: r.draft.majLe };
+          ajoutees++;
+        });
+      } catch (e) {
+        erreurs.push(e instanceof StorageQuotaError ? e.message : `Photo non enregistrée : ${e.message}`);
+        if (e instanceof StorageQuotaError) break;
+      }
+      await rendrePhotos();
+    }
+    etat.textContent = ajoutees
+      ? `${ajoutees} photo${ajoutees > 1 ? 's ajoutées' : ' ajoutée'} au brouillon à ${new Date().toLocaleTimeString('fr-BE')}`
+      : etat.textContent.replace(/^Traitement.*$/, '');
+    if (erreurs.length) {
+      await informer(
+        erreurs.length > 1 ? 'Photos non ajoutées' : 'Photo non ajoutée',
+        h(
+          'ul',
+          {},
+          erreurs.map((m) => h('li', {}, m)),
+        ),
+      );
+    }
+  }
+
+  async function retirerPhoto(id, i) {
+    const ok = await confirmer(
+      `Supprimer la ${legende(i)} ?`,
+      'La photo sera définitivement supprimée à l’enregistrement du constat. Les photos suivantes seront renumérotées.',
+      { oui: 'Supprimer', danger: true },
+    );
+    if (!ok) return;
+    donnees.photoIds = donnees.photoIds.filter((x) => x !== id);
+    marquerModifie();
+    await rendrePhotos();
+  }
+
+  const nomPhoto = (i) => `${legende(i)} - ${nomFichier(projet.nom)}.jpg`;
+
+  async function telechargerPhoto(id, i) {
+    try {
+      const blob = await st.getPhotoBlob(id);
+      if (!blob) throw new Error('Photo introuvable.');
+      telecharger(blob, nomPhoto(i));
+      toast('Copie téléchargée');
+    } catch (e) {
+      afficherErreur(e);
+    }
+  }
+
+  async function voirPhoto(id, i) {
+    const blob = await st.getPhotoBlob(id);
+    if (!blob) return informer('Photo introuvable', 'Cette photo n’existe plus.');
+    const url = URL.createObjectURL(blob);
+    const r = await dialogue({
+      titre: legende(i),
+      contenu: h('img', { src: url, alt: legende(i) }),
+      boutons: [
+        { texte: 'Télécharger une copie', valeur: 'telecharger' },
+        { texte: 'Fermer', valeur: null, variante: 'primaire' },
+      ],
+      classe: 'visionneuse',
+    });
+    URL.revokeObjectURL(url);
+    if (r === 'telecharger') telechargerPhoto(id, i);
+  }
+
+  await rendrePhotos();
+  if (estObsolete()) return;
+
   contenu.append(
     zoneErreur,
     h(
@@ -226,6 +430,21 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
         erreurCriticite,
       ),
       h('fieldset', { class: 'champ' }, h('legend', {}, 'Statut'), h('div', { class: 'segments' }, boutonsStatut)),
+    ),
+    h(
+      'section',
+      { class: 'section' },
+      h('h2', {}, 'Photos'),
+      h(
+        'div',
+        { class: 'boutons-photo' },
+        bouton('Prendre une photo', () => ouvrirSelecteur(inputCamera), { icone: 'appareil' }),
+        bouton('Choisir dans la galerie', () => ouvrirSelecteur(inputGalerie), { icone: 'galerie' }),
+      ),
+      inputCamera,
+      inputGalerie,
+      resumePhotos,
+      grillePhotos,
     ),
     etat,
     h(
@@ -329,6 +548,7 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
     document.removeEventListener('visibilitychange', surVisibilite);
     window.removeEventListener('pagehide', enregistrerBrouillon);
     setSaisieEnCours(false);
+    for (const u of urls.values()) if (u) URL.revokeObjectURL(u);
     if (termine) return;
     await enregistrerBrouillon();
     if (!draft) return;
