@@ -7,13 +7,14 @@ import { h } from './dom.js';
  * @param {object} o
  * @param {string} o.titre
  * @param {string|Node|Array} o.contenu
- * @param {Array<{texte, valeur, variante?}>} o.boutons  dans l'ordre d'affichage
+ * @param {Array<{texte, valeur, variante?, avant?}>} o.boutons  dans l'ordre d'affichage ;
+ *   `avant()` peut renvoyer false pour garder la boîte ouverte (ex. : case non cochée).
  */
-export function dialogue({ titre, contenu, boutons }) {
+export function dialogue({ titre, contenu, boutons, classe = '' }) {
   return new Promise((resolve) => {
     const dlg = h(
       'dialog',
-      { class: 'dialogue', 'aria-labelledby': 'dlg-titre' },
+      { class: `dialogue ${classe}`.trim(), 'aria-labelledby': 'dlg-titre' },
       h('h2', { id: 'dlg-titre' }, titre),
       h('div', { class: 'dialogue-contenu' }, contenu),
       h(
@@ -25,7 +26,10 @@ export function dialogue({ titre, contenu, boutons }) {
             {
               type: 'button',
               class: `btn btn-${b.variante || 'secondaire'}`,
-              onclick: () => fermer(typeof b.valeur === 'function' ? b.valeur() : b.valeur),
+              onclick: () => {
+                if (b.avant && b.avant() === false) return;
+                fermer(typeof b.valeur === 'function' ? b.valeur() : b.valeur);
+              },
             },
             b.texte,
           ),
@@ -87,4 +91,28 @@ export function toast(message, duree = 3000) {
   const t = h('div', { class: 'toast' }, message);
   zone.replaceChildren(t); // un seul message à la fois
   setTimeout(() => t.remove(), duree);
+}
+
+/**
+ * Fenêtre d'attente (non fermable) pendant un traitement long.
+ * @returns {{ message(texte: string): void, fermer(): void }}
+ */
+export function attente(texte) {
+  const p = h('p', { role: 'status', 'aria-live': 'polite' }, texte);
+  const dlg = h(
+    'dialog',
+    { class: 'dialogue dialogue-attente' },
+    h('div', { class: 'roue', 'aria-hidden': 'true' }),
+    p,
+  );
+  dlg.addEventListener('cancel', (e) => e.preventDefault());
+  document.body.append(dlg);
+  dlg.showModal();
+  return {
+    message: (t) => (p.textContent = t),
+    fermer: () => {
+      dlg.close();
+      dlg.remove();
+    },
+  };
 }

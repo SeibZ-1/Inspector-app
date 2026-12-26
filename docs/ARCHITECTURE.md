@@ -20,7 +20,10 @@ src/
   storage/
     schema.js             tables et migrations versionnées (ne jamais modifier une migration publiée)
     storageService.js     SEUL accès aux données (lecture, écriture, suppression)
-  domain/                 règles sans interface : constantes, tri, dates
+  services/
+    images.js             orientation, compression 1600 px / JPEG 80 %, miniatures
+    sauvegarde.js         format .zip : construction et vérification complète avant import
+  domain/                 règles sans interface : constantes, tri, dates, noms de fichiers
   ui/                     outils d'affichage : éléments, dialogues, mise en page, bandeaux
   screens/                un fichier par écran
 tests/                    tests automatiques (Vitest + fake-indexeddb)
@@ -48,3 +51,25 @@ tests/                    tests automatiques (Vitest + fake-indexeddb)
 ## Faire évoluer la base
 
 Ajouter une fonction à la fin de `MIGRATIONS` dans `src/storage/schema.js`, puis ajouter un test dans `tests/storageService.test.js` qui ouvre une base de la version précédente remplie de données et vérifie qu'elles sont conservées.
+
+## Photos (étape 2)
+
+- À l'ajout : orientation EXIF appliquée, réduction à 1600 px sur le grand côté, JPEG 80 %. C'est « l'originale » de l'application. Les métadonnées (dont la position GPS) ne sont pas conservées.
+- Une miniature de 320 px est stockée à part pour les listes. Elle n'est pas exportée : elle est recalculée à l'import.
+- Une photo ajoutée pendant la saisie appartient au brouillon. Elle passe au constat à la validation et est supprimée si le brouillon est abandonné. Une photo retirée d'un constat existant n'est réellement supprimée qu'à la validation.
+- Avant d'ouvrir l'appareil photo ou la galerie, le brouillon est toujours enregistré (et créé si besoin).
+- Les légendes « Photo 3.1 », « Photo 3.2 » suivent l'ordre des photos du constat.
+
+## Sauvegarde .zip (format 1)
+
+```
+manifest.json   { "format": "inspector-app/projet", "formatVersion": 1, "appVersion", "exporteLe" }
+projet.json     { projet, constats, plans, photos }   (annotations comprises)
+media/<id>.jpg  photos (originales de l'application) et plans (.jpg ou .png)
+```
+
+- Le brouillon en cours n'est pas inclus (l'export le signale).
+- Import : tout le fichier est vérifié (structure, numéros uniques, liens, présence et lisibilité de chaque image) **avant** d'écrire quoi que ce soit, puis l'écriture se fait en une seule transaction.
+- Si le projet (ou un de ses éléments) existe déjà : copie avec de nouveaux identifiants internes, nom suivi de « (copie) » si le projet existe, numéros de constats inchangés.
+- Un format plus récent que celui de l'application est refusé avec un message demandant de mettre l'application à jour. Pour faire évoluer le format : augmenter `FORMAT_VERSION` et ajouter la conversion dans `migrerFormat()`.
+- Après un import, `dernierExportZip` = date d'import : la purge est possible sans nouvel export.

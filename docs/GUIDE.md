@@ -67,6 +67,15 @@ Quand une nouvelle version est publiée, un bandeau **« Mise à jour disponible
 
 ---
 
+## 5 bis. Sauvegarder et transférer un projet (.zip)
+
+- **Exporter** : page du projet → **Éditer le projet** → **Exporter le projet (.zip)**.
+  - **Télécharger** enregistre le fichier dans le dossier **Téléchargements** (application « Fichiers » sur Android).
+  - **Partager…** (Android) permet de l'envoyer directement vers Google Drive, une messagerie, etc.
+- **Importer** : accueil → **Importer un projet (.zip)** → choisis le fichier. S'il existe déjà sur l'appareil, une copie « (copie) » est créée ; rien n'est jamais remplacé.
+- **Passer du téléphone au PC** : exporte sur le téléphone, transfère le fichier (Drive, câble USB, e-mail), puis importe-le sur le PC.
+- **Purger les photos** : possible seulement après un export, si le projet n'a pas été modifié depuis. Garde le fichier .zip tant que tu peux avoir besoin des photos.
+
 ## 6. (Facultatif) Faire tourner l'application sur ton PC
 
 Utile seulement si tu veux modifier le code ou tester avant de mettre en ligne.

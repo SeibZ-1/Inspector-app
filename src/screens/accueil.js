@@ -7,6 +7,7 @@ import { dateCourte, plusVieuxQue, taille } from '../domain/format.js';
 import { MOIS_AVANT_RAPPEL } from '../domain/constants.js';
 import { etatPersistance } from '../persistance.js';
 import { VERSION_APP } from '../version.js';
+import { importerProjet } from './actionsSauvegarde.js';
 
 export async function ecranAccueil(conteneur) {
   const contenu = page(conteneur, {
@@ -21,13 +22,15 @@ export async function ecranAccueil(conteneur) {
       'div',
       { class: 'actions-accueil' },
       bouton('Nouveau projet', () => aller('/projet/nouveau/parametres'), { variante: 'primaire', icone: 'plus' }),
-      bouton('Importer un projet (.zip)', null, {
-        icone: 'envoyer',
-        disabled: true,
-        title: 'Disponible à l’étape 2',
-      }),
+      bouton(
+        'Importer un projet (.zip)',
+        async () => {
+          const p = await importerProjet();
+          if (p) aller(`/projet/${p.id}`);
+        },
+        { icone: 'envoyer' },
+      ),
     ),
-    h('p', { class: 'aide' }, 'L’import de projets (.zip) sera disponible à l’étape 2.'),
   );
 
   if (projets.length === 0) {
