@@ -1,7 +1,7 @@
 {
   "name": "inspector-app",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "PWA de recensement des constats lors des visites de lieux de travail",
   "scripts": {
@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "easy-template-x": "8.1.2",
     "idb": "8.0.4",
     "jszip": "3.10.1"
   },

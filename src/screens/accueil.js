@@ -13,6 +13,19 @@ export async function ecranAccueil(conteneur) {
   const contenu = page(conteneur, {
     titre: 'Mes projets',
     sousTitre: 'Constats de visite des lieux de travail',
+    actions: [
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn-icone',
+          'aria-label': 'Paramètres',
+          title: 'Paramètres',
+          onclick: () => aller('/parametres'),
+        },
+        icone('reglages'),
+      ),
+    ],
   });
 
   const projets = await st.listProjects();

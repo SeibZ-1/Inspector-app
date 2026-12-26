@@ -8,6 +8,7 @@ import { TRIS, criticite, statut } from '../domain/constants.js';
 import { trierConstats } from '../domain/sort.js';
 import { informer, afficherErreur } from '../ui/dialog.js';
 import { ouvrirConstat } from './ouvrirConstat.js';
+import { genererRapport } from './actionsRapport.js';
 
 export async function ecranProjet(conteneur, { id }) {
   const projet = await st.getProject(id);
@@ -28,7 +29,9 @@ export async function ecranProjet(conteneur, { id }) {
     retour: '/',
     barreBas: [
       bouton('Nouveau constat', () => ouvrir('nouveau'), { variante: 'primaire', icone: 'plus' }),
-      bouton('Générer le rapport', null, { icone: 'document', disabled: true, title: 'Disponible à l’étape 3' }),
+      bouton('Générer le rapport', () => genererRapport(id, tri).catch((e) => afficherErreur(e)), {
+        icone: 'document',
+      }),
     ],
   });
 

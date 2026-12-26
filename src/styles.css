@@ -669,3 +669,22 @@ select:focus {
   flex: 0 0 auto;
   margin: 0;
 }
+
+/* ---------- Paramètres ---------- */
+.balises {
+  margin-top: 16px;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon);
+  padding: 8px 12px;
+}
+.balises summary {
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.balises p {
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}

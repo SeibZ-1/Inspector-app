@@ -23,6 +23,11 @@ src/
   services/
     images.js             orientation, compression 1600 px / JPEG 80 %, miniatures
     sauvegarde.js         format .zip : construction et vérification complète avant import
+    rapport/
+      balises.js          liste des balises reconnues et vérification d'un modèle
+      donnees.js          PRÉPARATION des données (aucune mise en page)
+      remplissage.js      REMPLISSAGE du modèle avec easy-template-x (preferParagraphLoops)
+      modele.js           modèle fourni (public/modele-rapport-de-visite.docx) ou personnalisé
   domain/                 règles sans interface : constantes, tri, dates, noms de fichiers
   ui/                     outils d'affichage : éléments, dialogues, mise en page, bandeaux
   screens/                un fichier par écran
@@ -73,3 +78,13 @@ media/<id>.jpg  photos (originales de l'application) et plans (.jpg ou .png)
 - Si le projet (ou un de ses éléments) existe déjà : copie avec de nouveaux identifiants internes, nom suivi de « (copie) » si le projet existe, numéros de constats inchangés.
 - Un format plus récent que celui de l'application est refusé avec un message demandant de mettre l'application à jour. Pour faire évoluer le format : augmenter `FORMAT_VERSION` et ajouter la conversion dans `migrerFormat()`.
 - Après un import, `dernierExportZip` = date d'import : la purge est possible sans nouvel export.
+
+## Rapport Word (étape 3)
+
+- Le modèle fourni est `public/modele-rapport-de-visite.docx`, mis en cache pour le mode hors ligne. Un autre modèle peut être chargé depuis **Paramètres** ; il est enregistré sur l'appareil (table `settings`, clé `modeleRapport`).
+- Deux étapes séparées : `donnees.js` construit un objet dont les clés sont exactement les balises ; `remplissage.js` remplit le modèle avec easy-template-x 8.1.2 (`preferParagraphLoops: true`). La mise en page est uniquement dans le modèle Word.
+- Avant le remplissage, toutes les parties du modèle (corps, en-têtes, pieds de page) sont vérifiées : balise inconnue (avec suggestion), balise hors de sa boucle, balise non fermée ou mal imbriquée, accolade isolée. Les erreurs restantes d'easy-template-x sont traduites en français.
+- `dateRapport` = date et heure de génération (JJ/MM/AAAA HH:mm), comme dans l'exemple fourni.
+- Images : la photo stockée (1600 px) est insérée telle quelle, avec une taille d'affichage limitée à 300 × 300 px (plans : 600 × 800 px), proportions conservées : elle reste nette à l'impression.
+- Nom du fichier : `Rapport de visite - [nom du projet] - [date de la visite AAAA-MM-JJ].docx`.
+- Pour ajouter une balise : l'ajouter dans `STRUCTURE` (balises.js) et dans `preparerDonneesRapport` (donnees.js).
