@@ -55,6 +55,9 @@ const ICONES = {
   epingle: '<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z" /><circle cx="12" cy="10" r="2.2" />',
   haut: '<path d="M6 15l6-6 6 6" />',
   bas: '<path d="M6 9l6 6 6-6" />',
+  masque:
+    '<rect x="3" y="5" width="18" height="14" rx="2" /><rect x="7" y="8" width="7" height="6" fill="currentColor" />',
+  pinceau: '<path d="M4 20c3 0 5-1.5 5-4l9-9-3-3-9 9c-2.5 0-4 2-2 7z" />',
   appareil: '<path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" />',
   galerie:
     '<rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 16l5-5 4 4 3-3 6 6" /><circle cx="16" cy="9" r="1.5" />',

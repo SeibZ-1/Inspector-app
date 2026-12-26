@@ -92,6 +92,14 @@ Quand une nouvelle version est publiée, un bandeau **« Mise à jour disponible
 - **Placer un constat** : dans le constat → **Placer sur un plan** → zoome avec deux doigts, déplace-toi en glissant, puis **touche brièvement** l'endroit → **Valider la position**. Tu peux faire glisser la pastille ou toucher ailleurs pour corriger. La position est enregistrée avec le reste du constat (bouton **Enregistrer le constat**).
 - **Consulter** : Plans → touche l'aperçu d'un plan → touche une pastille pour ouvrir le constat.
 
+## 5 quinquies. Annoter et masquer les photos
+
+- **Annoter** : sous la photo, icône pinceau → choisis Ellipse, Flèche ou Trait et une couleur → dessine au doigt. **Annuler** retire le dernier tracé, **Réinitialiser** efface tout → **Enregistrer les annotations**. Elles restent modifiables à tout moment ; la photo d'origine n'est jamais modifiée. Comme le reste du constat, elles sont confirmées par **Enregistrer le constat**.
+- **Masquer (visage, plaque)** : icône rectangle → trace un ou plusieurs rectangles noirs → **Appliquer le masquage…** → coche la case → **Masquer définitivement**. C'est **irréversible** et immédiat : la version non masquée est supprimée de l'application et ne sera jamais dans un .zip ni un rapport.
+  - Pense à supprimer la photo d'origine de la **galerie du téléphone** si tu l'as prise avec l'appareil photo.
+  - Si tu avais déjà exporté le projet en .zip (ou téléchargé une copie), ces fichiers contiennent encore la version non masquée : supprime-les et refais l'export.
+- Les copies téléchargées et le rapport Word montrent la photo **avec** ses annotations.
+
 ## 6. (Facultatif) Faire tourner l'application sur ton PC
 
 Utile seulement si tu veux modifier le code ou tester avant de mettre en ligne.

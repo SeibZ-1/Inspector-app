@@ -98,3 +98,11 @@ media/<id>.jpg  photos (originales de l'application) et plans (.jpg ou .png)
 - `ui/visionneusePlan.js` : zoom (pincement, molette, boutons + / −), déplacement au doigt. Une pastille n'est posée que par un **toucher bref et immobile d'un seul doigt** ; un glissé, un pincement ou un appui long ne posent rien. La pastille posée peut être glissée.
 - Rapport : chaque plan est aplati (2400 px max) avec les pastilles des constats validés, colorées selon la criticité (les plus critiques au-dessus), puis affiché en 600 × 800 px max. `planConstat` reçoit le nom du plan.
 - Sauvegarde .zip : les plans et positions sont inclus ; la miniature du plan est recréée à l'import.
+
+## Annotations et masquage (étape 5)
+
+- `domain/annotations.js` : format du calque vectoriel (ellipse, flèche, trait ; rouge, jaune, vert, bleu ; coordonnées relatives 0 à 1), validation (`normaliserAnnotations`) et dessin (`dessinerAnnotations`, épaisseur proportionnelle à l'image).
+- **L'originale et le calque sont toujours conservés.** L'image aplatie (`aplatirPhoto`) n'est produite que pour la visionneuse, la copie téléchargée et le rapport.
+- Les annotations modifiées sont gardées dans le brouillon (`donnees.annotations = {photoId: calque}`) et appliquées à la photo par `commitDraft` : « Annuler mes modifications » les annule aussi.
+- **Masquage RGPD** (`masquerPhoto` puis `storageService.maskPhoto`) : rectangles noirs incrustés dans les pixels ; l'image et la miniature sont écrasées dans la même transaction, la photo est marquée `masquee`. Seule exception à la conservation de l'originale. Appliqué immédiatement, même pour une photo de brouillon. Le projet est marqué modifié : un nouvel export .zip est exigé avant une purge.
+- `ui/editeurPhoto.js` : éditeur plein écran (Pointer Events). Un toucher sans déplacement ne dessine rien ; un deuxième doigt annule le geste en cours.

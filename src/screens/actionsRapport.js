@@ -1,7 +1,7 @@
 // Action « Générer le rapport » : choix du tri, préparation des données, remplissage du modèle.
 import { storageService as st } from '../storage/storageService.js';
 import { preparerDonneesRapport, ajuster, TAILLE_PLAN } from '../services/rapport/donnees.js';
-import { aplatirPlan } from '../services/images.js';
+import { aplatirPlan, aplatirPhoto } from '../services/images.js';
 import { pastillesDuPlan } from '../ui/planPleinEcran.js';
 import { remplirModele, nomFichierRapport, ModeleError } from '../services/rapport/remplissage.js';
 import { chargerModele } from '../services/rapport/modele.js';
@@ -53,11 +53,13 @@ async function chargerPhotos(constats, progression) {
   let n = 0;
   for (const meta of await st.getPhotos(ids)) {
     progression(`Préparation des photos (${++n}/${ids.length})…`);
-    const blob = await st.getPhotoBlob(meta.id);
-    if (!blob) continue;
+    const originale = await st.getPhotoBlob(meta.id);
+    if (!originale) continue;
+    // Image aplatie (photo + annotations), produite uniquement pour le rapport
+    const blob = await aplatirPhoto(originale, meta.annotations);
     photos.set(meta.id, {
       donnees: await blob.arrayBuffer(),
-      type: meta.type,
+      type: blob.type || meta.type,
       largeur: meta.largeur,
       hauteur: meta.hauteur,
     });
