@@ -963,3 +963,20 @@ dialog.plein-ecran:not([open]) {
   touch-action: none;
   cursor: crosshair;
 }
+
+/* ---------- Licences ---------- */
+.dialogue-large {
+  width: min(900px, 96vw);
+}
+.texte-licence {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  max-height: 65vh;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  background: var(--fond-2);
+  border-radius: 6px;
+}

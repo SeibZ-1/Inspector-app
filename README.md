@@ -49,3 +49,13 @@ Quand une nouvelle version est publiée, le bandeau **« Mise à jour disponible
 - **Contexte et règles pour faire évoluer l'application** : [CLAUDE.md](CLAUDE.md)
 
 Ce dépôt ne contient que le code et le modèle Word vierge, **jamais de données de visite**.
+
+## Licence
+
+Licence MIT, complétée par la condition « Commons Clause » v1.0. En résumé :
+
+- l'utilisation, la copie et la modification sont **gratuites** ;
+- la **vente est interdite**, y compris celle d'un service dont la valeur vient essentiellement de l'application ;
+- l'application est fournie **sans aucune garantie**.
+
+Ce résumé n'a pas de valeur juridique : **seul le texte du fichier [LICENSE](LICENSE) fait foi**. Les licences des bibliothèques intégrées sont dans [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), et consultables dans l'application (**Paramètres → Licences**).
