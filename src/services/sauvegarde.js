@@ -9,6 +9,7 @@
 // (export) ou les prépare pour lui (import). Les fonctions qui décodent les images
 // sont fournies par l'appelant, ce qui permet de tester ce module hors navigateur.
 import JSZip from 'jszip';
+import { normaliserAnnotations } from '../domain/annotations.js';
 import { CRITICITES, STATUTS } from '../domain/constants.js';
 import { nomFichier, aujourdHuiISO, nouvelId } from '../domain/format.js';
 
@@ -141,7 +142,7 @@ export function verifierStructure(d) {
       position: c.position ?? null,
     })),
     plans,
-    photos: photos.map((p) => ({ ...p, annotations: p.annotations ?? [] })),
+    photos: photos.map((p) => ({ ...p, annotations: normaliserAnnotations(p.annotations) })),
   };
 }
 

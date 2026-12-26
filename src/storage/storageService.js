@@ -5,6 +5,7 @@
 // de réécrire ce fichier en gardant les mêmes fonctions.
 
 import { openDB } from 'idb';
+import { normaliserAnnotations } from '../domain/annotations.js';
 import { DB_NAME, MIGRATIONS, STORES as S } from './schema.js';
 import { CATEGORIES_DE_DEPART, STATUT_PAR_DEFAUT, criticite as trouverCriticite } from '../domain/constants.js';
 import { nouvelId } from '../domain/format.js';
@@ -474,6 +475,8 @@ function donneesVides() {
     statut: STATUT_PAR_DEFAUT,
     position: null,
     photoIds: [],
+    // Annotations modifiées dans le brouillon : { [photoId]: [...] }. Appliquées à la validation.
+    annotations: {},
   };
 }
 
@@ -594,6 +597,12 @@ export function commitDraft(draftId) {
       }
       await supprimerPhotos(tx, draft.id);
       await supprimerPhotos(tx, id, garder);
+      // Annotations modifiées dans le brouillon
+      for (const [photoId, annotations] of Object.entries(d.annotations ?? {})) {
+        if (!garder.has(photoId)) continue;
+        const ph = await photos.get(photoId);
+        if (ph) await photos.put({ ...ph, annotations: normaliserAnnotations(annotations) });
+      }
 
       await tx.objectStore(S.constats).put(constat);
       await tx.objectStore(S.drafts).delete(draft.id);
@@ -629,8 +638,14 @@ export function discardDraft(draftId) {
 /** Vrai si le brouillon diffère du constat d'origine (ou contient une saisie, pour un nouveau). */
 export function draftHasChanges(draft, constatOriginal = null) {
   const ref = constatOriginal ? constatOriginal : donneesVides();
-  return CHAMPS_CONSTAT.some(
-    (k) => JSON.stringify(draft.donnees[k] ?? null) !== JSON.stringify(ref[k] ?? (k === 'photoIds' ? [] : null)),
+  const annotationsModifiees = Object.keys(draft.donnees.annotations ?? {}).some((id) =>
+    (draft.donnees.photoIds ?? []).includes(id),
+  );
+  return (
+    annotationsModifiees ||
+    CHAMPS_CONSTAT.some(
+      (k) => JSON.stringify(draft.donnees[k] ?? null) !== JSON.stringify(ref[k] ?? (k === 'photoIds' ? [] : null)),
+    )
   );
 }
 
@@ -718,6 +733,42 @@ export function getThumbnailBlob(photoId) {
       (ph.miniatureId && (await base().get(S.media, ph.miniatureId))) || (await base().get(S.media, ph.mediaId));
     return m?.blob ?? null;
   });
+}
+
+/**
+ * Masquage RGPD : remplace DÉFINITIVEMENT l'image et sa miniature par la version masquée.
+ * Aucune version non masquée ne subsiste dans l'application (même enregistrement écrasé).
+ * Appliqué immédiatement, y compris pour une photo de brouillon.
+ * Le projet est marqué modifié : un nouvel export .zip est nécessaire avant une purge.
+ */
+export function maskPhoto(photoId, { blob, miniature }) {
+  return protege(() =>
+    enTransaction([S.projects, S.photos, S.media], async (tx) => {
+      const ph = await tx.objectStore(S.photos).get(photoId);
+      if (!ph) throw new ValidationError("Cette photo n'existe plus.");
+      const media = tx.objectStore(S.media);
+      await media.put({
+        id: ph.mediaId,
+        projectId: ph.projectId,
+        role: 'photo',
+        type: blob.type || 'image/jpeg',
+        blob,
+      });
+      if (ph.miniatureId) {
+        await media.put({
+          id: ph.miniatureId,
+          projectId: ph.projectId,
+          role: 'miniature',
+          type: miniature.type,
+          blob: miniature,
+        });
+      }
+      const maj = { ...ph, type: blob.type || 'image/jpeg', masquee: true, masqueeLe: maintenant() };
+      await tx.objectStore(S.photos).put(maj);
+      await toucher(tx, ph.projectId);
+      return maj;
+    }),
+  );
 }
 
 /** Nombre de photos du projet (constats et brouillon). */
@@ -1083,6 +1134,7 @@ export const storageService = {
   addPhotoToDraft,
   getPhotos,
   getPhotoBlob,
+  maskPhoto,
   getThumbnailBlob,
   countPhotos,
   purgePhotos,

@@ -11,7 +11,9 @@ import { aller } from '../router.js';
 import { dateHeure } from '../domain/format.js';
 import { CRITICITES, STATUTS } from '../domain/constants.js';
 import { confirmer, informer, afficherErreur, toast, dialogue } from '../ui/dialog.js';
-import { preparerPhoto } from '../services/images.js';
+import { preparerPhoto, aplatirPhoto, masquerPhoto } from '../services/images.js';
+import { editerAnnotations, choisirZonesMasquage } from '../ui/editeurPhoto.js';
+import { memesAnnotations } from '../domain/annotations.js';
 import { telecharger } from '../ui/fichiers.js';
 import { nomFichier } from '../domain/format.js';
 import { setSaisieEnCours, brouillonsDeSession } from '../ui/etat.js';
@@ -78,8 +80,10 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
           statut: original.statut,
           position: original.position,
           photoIds: original.photoIds,
+          annotations: {},
         },
   );
+  donnees.annotations ??= {}; // brouillons créés avant la version 0.5.0
 
   /* ---------- enregistrement automatique ---------- */
   let minuteur = null;
@@ -231,13 +235,20 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
   const resumePhotos = h('p', { class: 'aide' });
   const idsAffiches = () => donnees.photoIds.filter((id) => photosConnues.has(id));
   const legende = (i) => `Photo ${numero}.${i + 1}`;
+  /** Calque en cours : celui du brouillon s'il a été modifié, sinon celui enregistré. */
+  const annotationsDe = (id) => donnees.annotations[id] ?? photosConnues.get(id)?.annotations ?? [];
 
   async function urlMiniature(id) {
     if (!urls.has(id)) {
-      const b = await st.getThumbnailBlob(id);
+      let b = await st.getThumbnailBlob(id);
+      if (b && annotationsDe(id).length) b = await aplatirPhoto(b, annotationsDe(id)).catch(() => b);
       urls.set(id, b ? URL.createObjectURL(b) : '');
     }
     return urls.get(id);
+  }
+  function oublierMiniature(id) {
+    if (urls.get(id)) URL.revokeObjectURL(urls.get(id));
+    urls.delete(id);
   }
 
   async function rendrePhotos() {
@@ -265,10 +276,38 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
               },
               h('img', { src: await urlMiniature(id), alt: leg, loading: 'lazy' }),
             ),
-            h('figcaption', {}, leg),
+            h(
+              'figcaption',
+              {},
+              leg,
+              annotationsDe(id).length ? h('span', { class: 'etiquette' }, 'annotée') : null,
+              photosConnues.get(id)?.masquee ? h('span', { class: 'etiquette' }, 'masquée') : null,
+            ),
             h(
               'div',
               { class: 'photo-actions' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn-icone',
+                  'aria-label': `Annoter la ${leg}`,
+                  title: 'Annoter',
+                  onclick: () => annoter(id, i),
+                },
+                icone('pinceau'),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn-icone',
+                  'aria-label': `Masquer une zone de la ${leg}`,
+                  title: 'Masquer une zone (visage, plaque)',
+                  onclick: () => masquer(id, i),
+                },
+                icone('masque'),
+              ),
               h(
                 'button',
                 {
@@ -388,7 +427,7 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
     try {
       const blob = await st.getPhotoBlob(id);
       if (!blob) throw new Error('Photo introuvable.');
-      telecharger(blob, nomPhoto(i));
+      telecharger(await aplatirPhoto(blob, annotationsDe(id)), nomPhoto(i));
       toast('Copie téléchargée');
     } catch (e) {
       afficherErreur(e);
@@ -398,11 +437,12 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
   async function voirPhoto(id, i) {
     const blob = await st.getPhotoBlob(id);
     if (!blob) return informer('Photo introuvable', 'Cette photo n’existe plus.');
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(await aplatirPhoto(blob, annotationsDe(id)).catch(() => blob));
     const r = await dialogue({
       titre: legende(i),
       contenu: h('img', { src: url, alt: legende(i) }),
       boutons: [
+        { texte: 'Annoter', valeur: 'annoter' },
         { texte: 'Télécharger une copie', valeur: 'telecharger' },
         { texte: 'Fermer', valeur: null, variante: 'primaire' },
       ],
@@ -410,6 +450,58 @@ export async function ecranConstat(conteneur, { id: projectId, cid }, estObsolet
     });
     URL.revokeObjectURL(url);
     if (r === 'telecharger') telechargerPhoto(id, i);
+    if (r === 'annoter') annoter(id, i);
+  }
+
+  async function annoter(id, i) {
+    try {
+      const meta = photosConnues.get(id);
+      const blob = await st.getPhotoBlob(id);
+      if (!blob || !meta) throw new Error('Photo introuvable.');
+      const calque = await editerAnnotations({
+        blob,
+        largeur: meta.largeur,
+        hauteur: meta.hauteur,
+        annotations: annotationsDe(id),
+        titre: legende(i),
+      });
+      if (!calque) return;
+      if (memesAnnotations(calque, meta.annotations ?? [])) delete donnees.annotations[id];
+      else donnees.annotations[id] = calque;
+      marquerModifie();
+      oublierMiniature(id);
+      await rendrePhotos();
+      toast('Annotations enregistrées dans le brouillon');
+    } catch (e) {
+      afficherErreur(e);
+    }
+  }
+
+  async function masquer(id, i) {
+    try {
+      const meta = photosConnues.get(id);
+      const blob = await st.getPhotoBlob(id);
+      if (!blob || !meta) throw new Error('Photo introuvable.');
+      const zones = await choisirZonesMasquage({
+        blob,
+        largeur: meta.largeur,
+        hauteur: meta.hauteur,
+        titre: legende(i),
+        dejaExportee: !!projet.dernierExportZip,
+      });
+      if (!zones) return;
+      etat.textContent = 'Masquage en cours…';
+      const image = await masquerPhoto(blob, zones);
+      const maj = await enFile(() => st.maskPhoto(id, image));
+      photosConnues.set(id, maj);
+      oublierMiniature(id);
+      await rendrePhotos();
+      etat.textContent = `${legende(i)} masquée définitivement.`;
+      toast('Zone masquée définitivement');
+    } catch (e) {
+      etat.textContent = '';
+      afficherErreur(e, 'Masquage non appliqué');
+    }
   }
 
   /* ---------- localisation sur un plan ---------- */

@@ -1,4 +1,5 @@
 // Traitement des images dans le navigateur : orientation, compression, miniatures.
+import { dessinerAnnotations } from '../domain/annotations.js';
 
 export const TAILLE_MAX_PHOTO = 1600; // px, grand côté
 export const QUALITE_JPEG = 0.8;
@@ -209,4 +210,81 @@ export function dessinerPastilles(ctx, pastilles, l, h, d) {
     ctx.textBaseline = 'middle';
     ctx.fillText(texte, x, y + d * 0.03);
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Annotations et masquage                                             */
+/* ------------------------------------------------------------------ */
+
+function versBlob(canvas, type, qualite) {
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (b) => {
+        canvas.width = canvas.height = 0;
+        if (b) resolve(b);
+        else
+          reject(
+            new ImageError("Mémoire insuffisante pour traiter l'image. Fermez d'autres applications et réessayez."),
+          );
+      },
+      type,
+      qualite,
+    ),
+  );
+}
+
+/**
+ * Image aplatie (photo + annotations), pour le rapport et la copie téléchargée.
+ * L'originale et le calque vectoriel restent inchangés dans l'application.
+ * Sans annotation, l'image d'origine est renvoyée telle quelle.
+ */
+export async function aplatirPhoto(blob, annotations) {
+  if (!annotations?.length) return blob;
+  const bitmap = await decoder(blob, 'la photo');
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0);
+    dessinerAnnotations(ctx, annotations, canvas.width, canvas.height);
+    return await versBlob(canvas, 'image/jpeg', 0.9);
+  } finally {
+    bitmap.close();
+  }
+}
+
+/**
+ * Masquage RGPD : aplats noirs opaques DESSINÉS DANS l'image (pixels remplacés).
+ * @param {Blob} blob
+ * @param {Array<{x1, y1, x2, y2}>} zones  coordonnées relatives
+ * @returns {Promise<{blob, miniature}>}
+ */
+export async function masquerPhoto(blob, zones) {
+  const bitmap = await decoder(blob, 'la photo');
+  let sortie;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0);
+    ctx.fillStyle = '#000000';
+    for (const z of zones) {
+      const x = Math.floor(Math.min(z.x1, z.x2) * canvas.width);
+      const y = Math.floor(Math.min(z.y1, z.y2) * canvas.height);
+      // arrondi vers l'extérieur : aucun pixel du bord n'échappe au masque
+      const x2 = Math.ceil(Math.max(z.x1, z.x2) * canvas.width);
+      const y2 = Math.ceil(Math.max(z.y1, z.y2) * canvas.height);
+      ctx.fillRect(x, y, x2 - x, y2 - y);
+    }
+    sortie = await versBlob(canvas, 'image/jpeg', QUALITE_JPEG + 0.05);
+  } finally {
+    bitmap.close();
+  }
+  return { blob: sortie, miniature: await creerMiniature(sortie) };
 }
