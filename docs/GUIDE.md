@@ -76,6 +76,15 @@ Quand une nouvelle version est publiée, un bandeau **« Mise à jour disponible
 - **Passer du téléphone au PC** : exporte sur le téléphone, transfère le fichier (Drive, câble USB, e-mail), puis importe-le sur le PC.
 - **Purger les photos** : possible seulement après un export, si le projet n'a pas été modifié depuis. Garde le fichier .zip tant que tu peux avoir besoin des photos.
 
+## 5 ter. Rapport Word et modèle
+
+- **Générer** : page du projet → **Générer le rapport** → choisis l'ordre des constats → **Générer** → **Télécharger** (ou **Partager…**). Ouvre ensuite le fichier dans Word pour le finaliser.
+- **Modifier la mise en page** : accueil → icône **Paramètres** (en haut à droite) → **Télécharger le modèle actuel**. Modifie-le dans Word (textes, styles, logo, couleurs…) en gardant les balises entre accolades, par exemple `{nomProjet}`, puis **Charger un autre modèle (.docx)**. Le modèle est vérifié : une faute de frappe dans une balise est signalée, avec une suggestion, et le modèle n'est pas accepté.
+  - Astuce Word : tape une balise d'un seul geste, sans la modifier au milieu, pour éviter que Word la découpe (la vérification le gère, mais c'est plus sûr).
+  - La liste des balises disponibles se trouve dans **Paramètres → Balises disponibles**.
+- **Revenir au modèle fourni** : Paramètres → **Revenir au modèle fourni**.
+- Le modèle personnalisé est enregistré sur l'appareil : il faut le charger séparément sur le téléphone et sur le PC.
+
 ## 6. (Facultatif) Faire tourner l'application sur ton PC
 
 Utile seulement si tu veux modifier le code ou tester avant de mettre en ligne.

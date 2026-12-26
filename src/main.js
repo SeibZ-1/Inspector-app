@@ -10,11 +10,13 @@ import { ecranAccueil } from './screens/accueil.js';
 import { ecranParametresProjet } from './screens/parametresProjet.js';
 import { ecranProjet } from './screens/projet.js';
 import { ecranConstat } from './screens/constat.js';
+import { ecranParametresGeneraux } from './screens/parametresGeneraux.js';
 
 route('/', ecranAccueil);
 route('/projet/:id', ecranProjet);
 route('/projet/:id/parametres', ecranParametresProjet);
 route('/projet/:id/constat/:cid', ecranConstat);
+route('/parametres', ecranParametresGeneraux);
 
 async function lancer() {
   const app = document.getElementById('app');

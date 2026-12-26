@@ -48,6 +48,8 @@ const ICONES = {
   brouillon: '<path d="M4 20h4L19 9l-4-4L4 16v4z" />',
   telecharger: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14" />',
   envoyer: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14" />',
+  reglages:
+    '<circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />',
   appareil: '<path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" />',
   galerie:
     '<rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 16l5-5 4 4 3-3 6 6" /><circle cx="16" cy="9" r="1.5" />',
